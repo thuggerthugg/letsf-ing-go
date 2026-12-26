@@ -1,6 +1,64 @@
 #include "PluginEditor.h"
 #include <cmath>
 
+namespace
+{
+void drawPanel3D (juce::Graphics& g, juce::Rectangle<int> bounds, juce::Colour accent, float corner = 14.0f, bool active = false)
+{
+    auto rf = bounds.toFloat();
+
+    // Outer ambient shadow + subtle neon underglow
+    juce::DropShadow shadow (juce::Colours::black.withAlpha (0.72f), 18, { 0, 8 });
+    shadow.drawForRectangle (g, bounds);
+
+    if (active)
+    {
+        juce::DropShadow glow (accent.withAlpha (0.35f), 22, { 0, 0 });
+        glow.drawForRectangle (g, bounds);
+    }
+
+    // Brushed dark metal / obsidian body gradient
+    juce::ColourGradient body (juce::Colour (0xff1b2330), rf.getX(), rf.getY(),
+                              juce::Colour (0xff0b1017), rf.getX(), rf.getBottom(), false);
+    g.setGradientFill (body);
+    g.fillRoundedRectangle (rf, corner);
+
+    // Top specular rim light
+    juce::ColourGradient rim (juce::Colours::white.withAlpha (active ? 0.34f : 0.16f), rf.getX(), rf.getY(),
+                             juce::Colours::transparentWhite, rf.getX(), rf.getY() + 18.0f, false);
+    g.setGradientFill (rim);
+    g.drawRoundedRectangle (rf.reduced (0.75f), corner, 1.2f);
+
+    // Accent border
+    g.setColour (active ? accent.withAlpha (0.9f) : accent.withAlpha (0.32f));
+    g.drawRoundedRectangle (rf, corner, active ? 1.8f : 1.1f);
+}
+
+void drawButton3D (juce::Graphics& g, juce::Rectangle<int> bounds, const juce::String& text,
+                  juce::Colour fill, juce::Colour textCol, bool active = false)
+{
+    auto rf = bounds.toFloat();
+    juce::DropShadow ds (juce::Colours::black.withAlpha (0.65f), 10, { 0, 4 });
+    ds.drawForRectangle (g, bounds);
+
+    juce::ColourGradient grad (fill.brighter (active ? 0.35f : 0.18f), rf.getX(), rf.getY(),
+                              fill.darker (0.45f), rf.getX(), rf.getBottom(), false);
+    g.setGradientFill (grad);
+    g.fillRoundedRectangle (rf, 10.0f);
+
+    // Top bevel highlight
+    g.setColour (juce::Colours::white.withAlpha (active ? 0.45f : 0.22f));
+    g.drawLine (rf.getX() + 10.0f, rf.getY() + 1.5f, rf.getRight() - 10.0f, rf.getY() + 1.5f, 1.5f);
+
+    g.setColour (active ? juce::Colours::white : fill.brighter (0.4f));
+    g.drawRoundedRectangle (rf.reduced (0.5f), 10.0f, 1.2f);
+
+    g.setColour (textCol);
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.drawText (text, bounds, juce::Justification::centred);
+}
+} // namespace
+
 StickkyChopAudioProcessorEditor::StickkyChopAudioProcessorEditor (StickkyChopAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
@@ -113,14 +171,18 @@ void StickkyChopAudioProcessorEditor::resized()
 void StickkyChopAudioProcessorEditor::drawTogglePill (juce::Graphics& g, juce::Rectangle<int> r, bool on, juce::Colour accent)
 {
     auto rf = r.toFloat();
-    g.setColour (on ? accent.withAlpha (0.35f) : juce::Colour (0xff19232c));
+    juce::ColourGradient track (on ? accent.darker (0.25f) : juce::Colour (0xff0a0f15), rf.getX(), rf.getY(),
+                                on ? accent.brighter (0.15f) : juce::Colour (0xff1a2430), rf.getX(), rf.getBottom(), false);
+    g.setGradientFill (track);
     g.fillRoundedRectangle (rf, rf.getHeight() * 0.5f);
-    g.setColour (on ? accent : juce::Colour (0xff526273));
-    g.drawRoundedRectangle (rf, rf.getHeight() * 0.5f, 1.5f);
+    g.setColour (on ? accent : juce::Colour (0xff485868));
+    g.drawRoundedRectangle (rf, rf.getHeight() * 0.5f, 1.4f);
 
     const float d = rf.getHeight() - 6.0f;
     const float x = on ? rf.getRight() - d - 3.0f : rf.getX() + 3.0f;
-    g.setColour (on ? juce::Colours::white : juce::Colour (0xffa8b6c4));
+    juce::ColourGradient cap (juce::Colours::white, x, rf.getY() + 3.0f,
+                              juce::Colour (0xff96a6b6), x, rf.getY() + 3.0f + d, false);
+    g.setGradientFill (cap);
     g.fillEllipse (x, rf.getY() + 3.0f, d, d);
 }
 
@@ -128,7 +190,7 @@ void StickkyChopAudioProcessorEditor::drawKnob (juce::Graphics& g, juce::Rectang
                                                const juce::String& label, const juce::String& valueText,
                                                float norm01, juce::Colour accent, bool bipolar)
 {
-    g.setColour (juce::Colour (0xffc2d3dc));
+    g.setColour (juce::Colour (0xffc9dae3));
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     g.drawText (label, area.getX(), area.getY(), area.getWidth(), 16, juce::Justification::centred);
 
@@ -136,30 +198,49 @@ void StickkyChopAudioProcessorEditor::drawKnob (juce::Graphics& g, juce::Rectang
     const float cx = (float) area.getCentreX();
     const float cy = (float) area.getY() + 20.0f + rad;
 
-    juce::Path bgArc, valArc;
     const float startA = juce::degreesToRadians (-225.0f);
     const float endA   = juce::degreesToRadians (45.0f);
+
+    // Tick marks around arc
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a = startA + (endA - startA) * (i / 10.0f);
+        const float r0 = rad + 10.0f;
+        const float r1 = rad + (i % 5 == 0 ? 15.0f : 12.5f);
+        g.setColour (juce::Colours::white.withAlpha (i % 5 == 0 ? 0.45f : 0.18f));
+        g.drawLine (cx + std::cos (a) * r0, cy + std::sin (a) * r0,
+                    cx + std::cos (a) * r1, cy + std::sin (a) * r1, 1.2f);
+    }
+
+    juce::Path bgArc, valArc;
     bgArc.addCentredArc (cx, cy, rad + 6.0f, rad + 6.0f, 0.0f, startA, endA, true);
-    g.setColour (juce::Colour (0xff23313b));
-    g.strokePath (bgArc, juce::PathStrokeType (3.5f));
+    g.setColour (juce::Colour (0xff1c2733));
+    g.strokePath (bgArc, juce::PathStrokeType (4.0f));
 
     const float a0 = bipolar ? juce::degreesToRadians (-90.0f) : startA;
     const float a1 = startA + (endA - startA) * juce::jlimit (0.0f, 1.0f, norm01);
     valArc.addCentredArc (cx, cy, rad + 6.0f, rad + 6.0f, 0.0f, juce::jmin (a0, a1), juce::jmax (a0, a1), true);
     g.setColour (accent);
-    g.strokePath (valArc, juce::PathStrokeType (3.5f));
+    g.strokePath (valArc, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    g.setColour (juce::Colour (0xff18222c));
+    // 3D shaded cap
+    juce::DropShadow capShadow (juce::Colours::black.withAlpha (0.75f), 10, { 0, 4 });
+    capShadow.drawForEllipse (g, { (int) (cx - rad), (int) (cy - rad), (int) (rad * 2.0f), (int) (rad * 2.0f) });
+
+    juce::ColourGradient capGrad (juce::Colour (0xff364354), cx - rad * 0.4f, cy - rad * 0.6f,
+                                  juce::Colour (0xff0c1118), cx + rad * 0.5f, cy + rad * 0.7f, true);
+    g.setGradientFill (capGrad);
     g.fillEllipse (cx - rad, cy - rad, rad * 2.0f, rad * 2.0f);
-    g.setColour (accent.withAlpha (0.75f));
-    g.drawEllipse (cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.2f);
+
+    g.setColour (juce::Colours::white.withAlpha (0.25f));
+    g.drawEllipse (cx - rad + 1.0f, cy - rad + 1.0f, (rad - 1.0f) * 2.0f, (rad - 1.0f) * 2.0f, 1.0f);
 
     const float ang = startA + (endA - startA) * juce::jlimit (0.0f, 1.0f, norm01);
-    g.setColour (juce::Colours::white);
+    g.setColour (accent.brighter (0.4f));
     g.drawLine (cx + std::cos (ang) * (rad * 0.25f), cy + std::sin (ang) * (rad * 0.25f),
-                cx + std::cos (ang) * (rad * 0.88f), cy + std::sin (ang) * (rad * 0.88f), 2.5f);
+                cx + std::cos (ang) * (rad * 0.88f), cy + std::sin (ang) * (rad * 0.88f), 2.8f);
 
-    g.setColour (juce::Colour (0xffedf7f4));
+    g.setColour (juce::Colour (0xfff1f8f6));
     g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
     g.drawText (valueText, area.getX(), area.getBottom() - 20, area.getWidth(), 18, juce::Justification::centred);
 }
@@ -167,10 +248,16 @@ void StickkyChopAudioProcessorEditor::drawKnob (juce::Graphics& g, juce::Rectang
 void StickkyChopAudioProcessorEditor::drawWaveformLane (juce::Graphics& g, juce::Rectangle<int> lane,
                                                          bool isOutput, juce::Colour accent)
 {
-    g.setColour (juce::Colour (0xff071318));
-    g.fillRoundedRectangle (lane.toFloat(), 6.0f);
-    g.setColour (accent.withAlpha (0.28f));
-    g.drawHorizontalLine (lane.getCentreY(), (float) lane.getX() + 6.0f, (float) lane.getRight() - 6.0f);
+    auto rf = lane.toFloat();
+    juce::ColourGradient well (juce::Colour (0xff050a0f), rf.getX(), rf.getY(),
+                               juce::Colour (0xff0d1822), rf.getX(), rf.getBottom(), false);
+    g.setGradientFill (well);
+    g.fillRoundedRectangle (rf, 8.0f);
+
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.drawRoundedRectangle (rf.reduced (0.5f), 8.0f, 1.2f);
+    g.setColour (accent.withAlpha (0.22f));
+    g.drawHorizontalLine (lane.getCentreY(), (float) lane.getX() + 8.0f, (float) lane.getRight() - 8.0f);
 
     const int len = audioProcessor.getCapturedLength();
     if (len <= 0)
@@ -188,7 +275,12 @@ void StickkyChopAudioProcessorEditor::drawWaveformLane (juce::Graphics& g, juce:
     const auto* d = buf.getReadPointer (0);
     const float midY = (float) lane.getCentreY();
     const float h = (float) lane.getHeight() * 0.42f;
-    g.setColour (isOutput ? accent : juce::Colour (0xffd2e5ea));
+
+    juce::ColourGradient waveGrad (isOutput ? accent.brighter (0.35f) : juce::Colour (0xffe6f4f8),
+                                   rf.getX(), rf.getY(),
+                                   isOutput ? accent.darker (0.35f) : juce::Colour (0xff7e9aa6),
+                                   rf.getX(), rf.getBottom(), false);
+    g.setGradientFill (waveGrad);
 
     for (int x = 0; x < lane.getWidth(); ++x)
     {
@@ -203,9 +295,9 @@ void StickkyChopAudioProcessorEditor::drawWaveformLane (juce::Graphics& g, juce:
     const int sx = lane.getX() + (int) (audioProcessor.getSelStart() * lane.getWidth());
     const int ex = lane.getX() + (int) (audioProcessor.getSelEnd()   * lane.getWidth());
     const int bw = juce::jmax (6, ex - sx);
-    g.setColour (accent.withAlpha (0.22f));
+    g.setColour (accent.withAlpha (0.20f));
     g.fillRect (sx, lane.getY() + 2, bw, lane.getHeight() - 4);
-    g.setColour (accent);
+    g.setColour (accent.brighter (0.25f));
     g.drawRect (sx, lane.getY() + 2, bw, lane.getHeight() - 4, 2);
 
     if (audioProcessor.isPreviewing())
@@ -222,56 +314,41 @@ void StickkyChopAudioProcessorEditor::paint (juce::Graphics& g)
     const juce::Colour accent = isRiser ? juce::Colour (0xffff4fd8) : juce::Colour (0xff49f59d);
     const auto b = getLocalBounds().toFloat();
 
-    juce::ColourGradient bg (isRiser ? juce::Colour (0xff1d1026) : juce::Colour (0xff101b22), 0.0f, 0.0f,
-                             isRiser ? juce::Colour (0xff35143b) : juce::Colour (0xff1b152a), b.getWidth(), b.getHeight(), false);
+    // Deep 3D studio backdrop with radial spotlight
+    juce::ColourGradient bg (isRiser ? juce::Colour (0xff2b1138) : juce::Colour (0xff13222b),
+                             b.getWidth() * 0.25f, 0.0f,
+                             juce::Colour (0xff070a0f),
+                             b.getWidth() * 0.85f, b.getHeight(), true);
     g.setGradientFill (bg);
     g.fillAll();
 
-    g.setColour (accent.withAlpha (0.55f));
-    g.drawRoundedRectangle (b.reduced (6.0f), 18.0f, 2.0f);
+    g.setColour (accent.withAlpha (0.45f));
+    g.drawRoundedRectangle (b.reduced (6.0f), 18.0f, 1.8f);
 
+    // Title with drop shadow
+    juce::DropShadow titleShadow (accent.withAlpha (0.45f), 14, { 0, 2 });
     g.setColour (accent);
-    g.setFont (juce::FontOptions (40.0f, juce::Font::bold | juce::Font::italic));
-    g.drawText ("stickky", 28, 10, 170, 44, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (42.0f, juce::Font::bold | juce::Font::italic));
+    g.drawText ("stickky", 28, 10, 175, 44, juce::Justification::centredLeft);
     g.setColour (juce::Colours::white);
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-    g.drawText (isRiser ? "CHOP RISER" : "CHOP STUTTER", 204, 23, 180, 24, juce::Justification::centredLeft);
+    g.drawText (isRiser ? "CHOP RISER" : "CHOP STUTTER", 206, 23, 180, 24, juce::Justification::centredLeft);
 
-    auto drawTab = [&] (juce::Rectangle<int> tb, const juce::String& txt, bool active)
-    {
-        g.setColour (active ? accent.withAlpha (0.28f) : juce::Colour (0xff121922));
-        g.fillRoundedRectangle (tb.toFloat(), 7.0f);
-        g.setColour (active ? accent : juce::Colour (0xff4a5b69));
-        g.drawRoundedRectangle (tb.toFloat(), 7.0f, 1.4f);
-        g.setColour (juce::Colours::white);
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawText (txt, tb, juce::Justification::centred);
-    };
-    drawTab (stutterTabBounds, "STUTTER", ! isRiser);
-    drawTab (riserTabBounds,   "RISER",     isRiser);
+    drawButton3D (g, stutterTabBounds, "STUTTER", ! isRiser ? accent.darker (0.35f) : juce::Colour (0xff16202a), juce::Colours::white, ! isRiser);
+    drawButton3D (g, riserTabBounds,   "RISER",   isRiser   ? accent.darker (0.35f) : juce::Colour (0xff16202a), juce::Colours::white, isRiser);
 
-    g.setColour (juce::Colour (0xff0c141c));
-    g.fillRoundedRectangle (bpmBoxBounds.toFloat(), 8.0f);
-    g.setColour (accent.withAlpha (0.6f));
-    g.drawRoundedRectangle (bpmBoxBounds.toFloat(), 8.0f, 1.2f);
+    drawPanel3D (g, bpmBoxBounds, accent, 8.0f, false);
     g.setColour (juce::Colours::white);
     g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
     g.drawText ("BPM: " + juce::String ((int) std::round (audioProcessor.getEffectiveBpm())), bpmBoxBounds, juce::Justification::centred);
 
     const bool autoSync = audioProcessor.apvts.getRawParameterValue ("autoSync")->load() > 0.5f;
-    g.setColour (autoSync ? juce::Colour (0xff193b33) : juce::Colour (0xff2b1f38));
-    g.fillRoundedRectangle (syncToggleBounds.toFloat(), 8.0f);
-    g.setColour (accent);
-    g.drawRoundedRectangle (syncToggleBounds.toFloat(), 8.0f, 1.2f);
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText (autoSync ? "SYNC: AUTO" : "SYNC: MANUAL", syncToggleBounds, juce::Justification::centred);
+    drawButton3D (g, syncToggleBounds, autoSync ? "SYNC: AUTO" : "SYNC: MANUAL",
+                 autoSync ? juce::Colour (0xff16443a) : juce::Colour (0xff2b1e3b), juce::Colours::white, autoSync);
 
-    g.setColour (juce::Colour (0xff091319).withAlpha (0.94f));
-    g.fillRoundedRectangle (wfFrameBounds.toFloat(), 14.0f);
-    g.setColour (accent.withAlpha (0.55f));
-    g.drawRoundedRectangle (wfFrameBounds.toFloat(), 14.0f, 1.5f);
+    drawPanel3D (g, wfFrameBounds, accent, 16.0f, audioProcessor.isPreviewing());
 
-    g.setColour (juce::Colour (0xffb7ccd4));
+    g.setColour (juce::Colour (0xffbfd4de));
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     g.drawText ("INPUT",  inputLaneBounds.getX(),  inputLaneBounds.getY() - 18, 90, 16, juce::Justification::left);
     g.drawText ("OUTPUT", outputLaneBounds.getX(), outputLaneBounds.getY() - 18, 90, 16, juce::Justification::left);
@@ -285,41 +362,23 @@ void StickkyChopAudioProcessorEditor::paint (juce::Graphics& g)
     for (int i = 0; i < 3; ++i)
     {
         const bool active = (curMode == i);
-        g.setColour (active ? accent.withAlpha (0.28f) : juce::Colour (0xff122029));
-        g.fillRoundedRectangle (modeBtnBounds[i].toFloat(), 10.0f);
-        g.setColour (active ? accent : juce::Colour (0xff435866));
-        g.drawRoundedRectangle (modeBtnBounds[i].toFloat(), 10.0f, 1.2f);
-        g.setColour (juce::Colours::white);
-        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-        g.drawText (modeLabels[i], modeBtnBounds[i], juce::Justification::centred);
+        drawButton3D (g, modeBtnBounds[i], modeLabels[i],
+                     active ? accent.darker (0.35f) : juce::Colour (0xff14202b), juce::Colours::white, active);
     }
 
     const bool rec = audioProcessor.isRecording();
-    g.setColour (rec ? juce::Colour (0xffff4d6d) : accent);
-    g.fillRoundedRectangle (captureBtnBounds.toFloat(), 10.0f);
-    g.setColour (juce::Colour (0xff0b1419));
-    g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
-    g.drawText (rec ? "RECORDING" : "CAPTURE", captureBtnBounds, juce::Justification::centred);
+    drawButton3D (g, captureBtnBounds, rec ? "RECORDING" : "CAPTURE",
+                 rec ? juce::Colour (0xffff4d6d) : accent, juce::Colour (0xff071016), rec);
 
     const bool prev = audioProcessor.isPreviewing();
-    g.setColour (prev ? juce::Colour (0xff2b7a5b) : juce::Colour (0xff1b2b38));
-    g.fillRoundedRectangle (playBtnBounds.toFloat(), 10.0f);
-    g.setColour (accent);
-    g.drawRoundedRectangle (playBtnBounds.toFloat(), 10.0f, 1.3f);
-    g.setColour (juce::Colours::white);
-    g.drawText (prev ? "PLAYING" : "PLAY", playBtnBounds, juce::Justification::centred);
+    drawButton3D (g, playBtnBounds, prev ? "PLAYING" : "PLAY",
+                 prev ? juce::Colour (0xff277a5c) : juce::Colour (0xff1a2b3a), juce::Colours::white, prev);
 
-    g.setColour (juce::Colour (0xff283542));
-    g.fillRoundedRectangle (stopBtnBounds.toFloat(), 10.0f);
-    g.setColour (juce::Colours::white);
-    g.drawText ("STOP", stopBtnBounds, juce::Justification::centred);
+    drawButton3D (g, stopBtnBounds, "STOP", juce::Colour (0xff263442), juce::Colours::white, false);
 
-    g.setColour (juce::Colour (0xff18202b));
-    g.fillRoundedRectangle (dragDawBtnBounds.toFloat(), 10.0f);
-    g.setColour (accent.withAlpha (0.7f));
-    g.drawRoundedRectangle (dragDawBtnBounds.toFloat(), 10.0f, 1.2f);
-    g.setColour (audioProcessor.hasCapturedAudio() ? accent : juce::Colour (0xff9aaab5));
-    g.drawText ("DRAG TO DAW", dragDawBtnBounds, juce::Justification::centred);
+    drawButton3D (g, dragDawBtnBounds, "DRAG TO DAW", juce::Colour (0xff172230),
+                 audioProcessor.hasCapturedAudio() ? accent.brighter (0.25f) : juce::Colour (0xff9aaab5),
+                 audioProcessor.hasCapturedAudio());
 
     g.setColour (accent);
     g.drawHorizontalLine (repeatsBoxBounds.getY() - 32, 24.0f, (float) getWidth() - 24.0f);
@@ -328,13 +387,10 @@ void StickkyChopAudioProcessorEditor::paint (juce::Graphics& g)
 
     auto drawSelector = [&] (juce::Rectangle<int> box, const juce::String& title, const juce::String& val)
     {
-        g.setColour (juce::Colour (0xffb7c8d1));
+        g.setColour (juce::Colour (0xffc2d4de));
         g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
         g.drawText (title, box.getX(), box.getY() - 20, box.getWidth(), 18, juce::Justification::centred);
-        g.setColour (juce::Colour (0xff0e161f));
-        g.fillRoundedRectangle (box.toFloat(), 8.0f);
-        g.setColour (accent.withAlpha (0.6f));
-        g.drawRoundedRectangle (box.toFloat(), 8.0f, 1.2f);
+        drawPanel3D (g, box, accent, 8.0f, false);
         g.setColour (juce::Colours::white);
         g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
         g.drawText (val, box, juce::Justification::centred);
@@ -357,18 +413,20 @@ void StickkyChopAudioProcessorEditor::paint (juce::Graphics& g)
 
     const float amt = isRiser ? audioProcessor.apvts.getRawParameterValue ("riseAmt")->load()
                               : audioProcessor.apvts.getRawParameterValue ("amount")->load();
-    g.setColour (juce::Colour (0xffb7c8d1));
+    g.setColour (juce::Colour (0xffc2d4de));
     g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
     g.drawText (isRiser ? "RISE AMOUNT" : "STUTTER AMOUNT", amountSliderBounds.getX() - 20, amountSliderBounds.getY() - 28,
                 amountSliderBounds.getWidth() + 40, 24, juce::Justification::centred);
-    g.setColour (juce::Colour (0xff263540));
-    g.fillRoundedRectangle (amountSliderBounds.toFloat(), 4.0f);
+    g.setColour (juce::Colour (0xff192531));
+    g.fillRoundedRectangle (amountSliderBounds.toFloat(), 5.0f);
     const float thumbX = amountSliderBounds.getX() + amt * amountSliderBounds.getWidth();
-    g.setColour (accent);
+    juce::ColourGradient barGrad (accent.darker (0.25f), (float) amountSliderBounds.getX(), 0.0f,
+                                  accent.brighter (0.3f), thumbX, 0.0f, false);
+    g.setGradientFill (barGrad);
     g.fillRoundedRectangle ((float) amountSliderBounds.getX(), (float) amountSliderBounds.getY(),
-                            juce::jmax (8.0f, thumbX - amountSliderBounds.getX()), (float) amountSliderBounds.getHeight(), 4.0f);
-    g.setColour (juce::Colours::white);
-    g.fillRoundedRectangle (thumbX - 6.0f, (float) amountSliderBounds.getY() - 6.0f, 12.0f, (float) amountSliderBounds.getHeight() + 12.0f, 4.0f);
+                            juce::jmax (8.0f, thumbX - amountSliderBounds.getX()), (float) amountSliderBounds.getHeight(), 5.0f);
+    drawButton3D (g, { (int) (thumbX - 7.0f), amountSliderBounds.getY() - 7, 14, amountSliderBounds.getHeight() + 14 },
+                 "", juce::Colours::white, juce::Colours::black, true);
 
     g.setColour (accent);
     g.drawHorizontalLine (phoneRect.card.getY() - 16, 24.0f, (float) getWidth() - 24.0f);
@@ -380,10 +438,7 @@ void StickkyChopAudioProcessorEditor::paint (juce::Graphics& g)
                            const juce::String& l1, const juce::String& l2)
     {
         const bool on = audioProcessor.apvts.getRawParameterValue (enId)->load() > 0.5f;
-        g.setColour (juce::Colour (0xff121b24));
-        g.fillRoundedRectangle (fx.card.toFloat(), 12.0f);
-        g.setColour (on ? accent : juce::Colour (0xff3c4c59));
-        g.drawRoundedRectangle (fx.card.toFloat(), 12.0f, on ? 1.8f : 1.2f);
+        drawPanel3D (g, fx.card, accent, 14.0f, on);
 
         g.setColour (juce::Colours::white);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));

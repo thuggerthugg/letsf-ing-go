@@ -292,7 +292,7 @@ void StickkyChopAudioProcessor::renderChopBuffer (juce::AudioBuffer<float>& dst,
             }
             readPos += rate;
         }
-        shaped.swapWith (taped);
+        shaped = std::move (taped);
     }
 
     // 4. Phone (bandpass + saturation)

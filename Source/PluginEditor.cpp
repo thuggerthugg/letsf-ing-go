@@ -225,7 +225,8 @@ void StickkyChopAudioProcessorEditor::drawKnob (juce::Graphics& g, juce::Rectang
 
     // 3D shaded cap
     juce::DropShadow capShadow (juce::Colours::black.withAlpha (0.75f), 10, { 0, 4 });
-    capShadow.drawForEllipse (g, { (int) (cx - rad), (int) (cy - rad), (int) (rad * 2.0f), (int) (rad * 2.0f) });
+    g.setColour (juce::Colours::black.withAlpha (0.65f));
+g.fillEllipse (cx - rad + 1.5f, cy - rad + 4.5f, rad * 2.0f, rad * 2.0f);
 
     juce::ColourGradient capGrad (juce::Colour (0xff364354), cx - rad * 0.4f, cy - rad * 0.6f,
                                   juce::Colour (0xff0c1118), cx + rad * 0.5f, cy + rad * 0.7f, true);
